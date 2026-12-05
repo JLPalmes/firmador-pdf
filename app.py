@@ -143,7 +143,7 @@ class App:
             certificate_fingerprint, preference_path, read_preferred_certificate,
             save_preferred_certificate, visible_certificates,
         )
-        from core import certificate_name, is_signing_candidate
+        from core import certificate_name, signing_exclusion
 
         dialog = tk.Toplevel(self.window)
         dialog.title("Seleccionar certificado")
@@ -156,7 +156,11 @@ class App:
         remember = tk.BooleanVar()
         settings = preference_path()
         preferred = read_preferred_certificate(settings)
-        eligible = {certificate_fingerprint(cert) for _, cert in entries if is_signing_candidate(cert)}
+        excluded = {
+            certificate_fingerprint(cert): reason
+            for _, cert in entries if (reason := signing_exclusion(cert)) is not None
+        }
+        eligible = {certificate_fingerprint(cert) for _, cert in entries} - excluded.keys()
         ttk.Label(panel, textvariable=summary).pack(anchor="w")
         selection = tk.Listbox(panel, width=92, height=min(len(entries), 10), exportselection=False)
         selection.pack(fill="both", expand=True, pady=8)
@@ -179,7 +183,7 @@ class App:
                 holder = certificate_name(cert)
                 issuer = cert.issuer.native.get("common_name") or cert.issuer.human_friendly
                 expires = cert["tbs_certificate"]["validity"]["not_after"].native.date()
-                annotation = " · Fuera del filtro de firma" if fingerprint not in eligible else ""
+                annotation = f" · {excluded[fingerprint]}" if fingerprint in excluded else ""
                 selection.insert("end", f"{holder} · {issuer} · Caduca {expires:%d/%m/%Y}{annotation}")
                 if fingerprint == preferred:
                     index = row
@@ -193,7 +197,7 @@ class App:
             elif visible:
                 summary.set("Certificados vigentes aptos para firmar")
             else:
-                summary.set("Ningún certificado cumple el filtro. Puedes activar «Mostrar todos».")
+                summary.set("No hay certificados vigentes aptos para firmar. Consulta «Mostrar todos».")
             update_selection()
 
         def accept(event=None):

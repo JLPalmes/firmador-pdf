@@ -24,7 +24,7 @@ from certificate_preferences import (
     certificate_fingerprint, read_preferred_certificate, save_preferred_certificate,
     visible_certificates,
 )
-from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, is_signing_candidate, sign_pdf
+from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, signing_exclusion, sign_pdf
 from preview import pdf_rectangle
 
 
@@ -292,18 +292,18 @@ class SigningTest(unittest.TestCase):
                 [identifier for identifier, _ in entries],
                 [identifier for identifier, _, _, _ in variants],
             )
-        eligible = {certificate_fingerprint(cert) for _, cert in entries if is_signing_candidate(cert)}
+        eligible = {certificate_fingerprint(cert) for _, cert in entries if signing_exclusion(cert) is None}
         filtered = visible_certificates(entries, eligible, "")
         self.assertIn("machine", [identifier for identifier, _ in filtered])
         self.assertNotIn("server", [identifier for identifier, _ in filtered])
         cert = filtered[0][1]
         with patch.object(type(cert), "key_usage_value", None):
-            self.assertTrue(is_signing_candidate(cert))
+            self.assertIsNone(signing_exclusion(cert))
         from asn1crypto.x509 import KeyUsage
         with patch.object(type(cert), "key_usage_value", KeyUsage({"key_encipherment"})):
-            self.assertFalse(is_signing_candidate(cert))
+            self.assertEqual(signing_exclusion(cert), "Sin uso de firma")
         future = datetime.datetime(9999, 1, 1, tzinfo=datetime.timezone.utc)
-        self.assertFalse(any(is_signing_candidate(cert, now=future) for _, cert in filtered))
+        self.assertTrue(all(signing_exclusion(cert, now=future) == "Caducado" for _, cert in filtered))
         preferred = certificate_fingerprint(filtered[0][1])
         settings = self.root / "settings" / "preferred.txt"
         save_preferred_certificate(settings, preferred)
@@ -313,6 +313,24 @@ class SigningTest(unittest.TestCase):
         self.assertEqual(visible_certificates(entries, eligible, "missing"), filtered)
         save_preferred_certificate(settings, "")
         self.assertEqual(read_preferred_certificate(settings), "")
+
+    def test_device_registration_credential_is_excluded_from_signing_filter(self):
+        from asn1crypto.x509 import Certificate
+        builder = (
+            x509.CertificateBuilder().subject_name(self.cert.subject)
+            .public_key(self.key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(self.cert.not_valid_before_utc)
+            .not_valid_after(self.cert.not_valid_after_utc)
+        )
+        issuer = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "MS-Organization-Access")])
+        certificate = builder.issuer_name(issuer).sign(self.key, hashes.SHA256())
+        parsed = Certificate.load(certificate.public_bytes(serialization.Encoding.DER))
+        self.assertEqual(signing_exclusion(parsed), "Autenticación de dispositivo Microsoft")
+        authentication = builder.issuer_name(self.cert.subject).add_extension(
+            x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False
+        ).sign(self.key, hashes.SHA256())
+        parsed = Certificate.load(authentication.public_bytes(serialization.Encoding.DER))
+        self.assertEqual(signing_exclusion(parsed), "Credencial autofirmada de autenticación")
 
     def test_installed_certificate(self):
         with install_fixture(self.pfx, self.cert):

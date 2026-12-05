@@ -40,16 +40,33 @@ def identities():
             yield identifier.decode("ascii"), cert
 
 
-def is_signing_candidate(cert, *, now=None):
+def signing_exclusion(cert, *, now=None):
     now = datetime.now(timezone.utc) if now is None else now
     validity = cert["tbs_certificate"]["validity"]
-    if cert.ca or not validity["not_before"].native <= now <= validity["not_after"].native:
-        return False
+    if now > validity["not_after"].native:
+        return "Caducado"
+    if now < validity["not_before"].native:
+        return "Aún no vigente"
+    if cert.ca:
+        return "Certificado de autoridad"
+    issuer = cert.issuer.native.get("common_name")
+    if isinstance(issuer, str) and issuer.casefold() in {
+        "ms-organization-access", "ms-organization-p2p-access"
+    }:
+        return "Autenticación de dispositivo Microsoft"
     extended = cert.extended_key_usage_value
-    if extended is not None and set(extended.native) == {"server_auth"}:
-        return False
     usage = cert.key_usage_value
-    return usage is None or bool(usage.native & {"digital_signature", "non_repudiation"})
+    if extended is not None:
+        purposes = set(extended.native)
+        if purposes == {"server_auth"}:
+            return "Autenticación de servidor"
+        if purposes == {"client_auth"} and cert.subject == cert.issuer and (
+            usage is None or "non_repudiation" not in usage.native
+        ):
+            return "Credencial autofirmada de autenticación"
+    if usage is not None and not usage.native & {"digital_signature", "non_repudiation"}:
+        return "Sin uso de firma"
+    return None
 
 
 class InstalledSigner(signers.Signer):
