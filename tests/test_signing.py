@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import datetime
 import os
@@ -127,9 +128,14 @@ class SigningTest(unittest.TestCase):
         self.original = self.source.read_bytes()
 
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Firmador CI")])
-        self.cert = (
-            x509.CertificateBuilder().subject_name(name).issuer_name(name)
+        name = x509.Name([
+            x509.NameAttribute(x509.NameOID.COMMON_NAME, "Firmador CI"),
+            x509.NameAttribute(x509.NameOID.GIVEN_NAME, "Firmador"),
+            x509.NameAttribute(x509.NameOID.SURNAME, "CI"),
+        ])
+        self.key = key
+        self.cert_builder = (
+            x509.CertificateBuilder().issuer_name(name)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1))
             .not_valid_after(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1))
@@ -139,8 +145,8 @@ class SigningTest(unittest.TestCase):
                 data_encipherment=False, key_agreement=False, key_cert_sign=False,
                 crl_sign=False, encipher_only=False, decipher_only=False,
             ), critical=True)
-            .sign(key, hashes.SHA256())
         )
+        self.cert = self.cert_builder.subject_name(name).sign(key, hashes.SHA256())
         self.der = self.cert.public_bytes(serialization.Encoding.DER)
         self.pfx = self.root / "Copia de prueba.pfx"
         # The macOS security CLI requires a compatible PKCS#12 encoding.
@@ -239,6 +245,35 @@ class SigningTest(unittest.TestCase):
         with patch("core.datetime") as clock:
             clock.now.return_value = datetime.datetime(2099, 1, 1, tzinfo=datetime.timezone.utc)
             self.assertFalse(user_signing_certificate(cert))
+
+    def test_installed_selector_only_lists_personal_profiles(self):
+        from unittest.mock import patch
+        personal_subject = self.cert.subject
+        organization = x509.Name([x509.NameAttribute(x509.NameOID.ORGANIZATION_NAME, "Example")])
+        machine = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Device 01")])
+        variants = (
+            ("personal", personal_subject, "1.3.6.1.4.1.5734.3.10.1", False),
+            ("representative", personal_subject, "1.3.6.1.4.1.5734.3.21.1.0", False),
+            ("organization", organization, None, False),
+            ("machine", machine, None, False),
+            ("server", personal_subject, None, True),
+        )
+        lines = []
+        for identifier, subject, policy, server in variants:
+            builder = self.cert_builder.subject_name(subject)
+            if policy:
+                builder = builder.add_extension(x509.CertificatePolicies([
+                    x509.PolicyInformation(x509.ObjectIdentifier(policy), None)
+                ]), critical=False)
+            if server:
+                builder = builder.add_extension(x509.ExtendedKeyUsage([
+                    x509.oid.ExtendedKeyUsageOID.SERVER_AUTH
+                ]), critical=False)
+            cert = builder.sign(self.key, hashes.SHA256())
+            encoded = base64.b64encode(cert.public_bytes(serialization.Encoding.DER))
+            lines.append(identifier.encode("ascii") + b" " + encoded)
+        with patch("core.native_command", return_value=b"\n".join(lines)):
+            self.assertEqual([identifier for identifier, _ in identities()], ["personal"])
 
     def test_installed_certificate(self):
         with install_fixture(self.pfx, self.cert):

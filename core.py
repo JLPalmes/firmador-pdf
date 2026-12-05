@@ -11,6 +11,9 @@ from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.sign import fields, signers
 from pyhanko.stamp import TextStampStyle
 
+FNMT_PERSONAL_POLICY = "1.3.6.1.4.1.5734.3.10.1"
+FNMT_POLICY_PREFIX = "1.3.6.1.4.1.5734."
+
 
 def certificate_name(cert):
     return cert.subject.native.get("common_name") or cert.subject.human_friendly
@@ -21,6 +24,21 @@ def user_signing_certificate(cert):
         return False
     usage = cert.key_usage_value
     if usage is not None and not {"digital_signature", "non_repudiation"} & usage.native:
+        return False
+    extended_usage = cert.extended_key_usage_value
+    if extended_usage is not None and "server_auth" in extended_usage.native:
+        return False
+    subject = cert.subject.native
+    if not subject.get("given_name") or not subject.get("surname"):
+        return False
+    if any(key in subject for key in ("organization_name", "organization_identifier", "2.5.4.97")):
+        return False
+    policies = {
+        policy["policy_identifier"].dotted for policy in (cert.certificate_policies_value or ())
+    }
+    # A representative may also have a given name and surname in the subject.
+    fnmt_policies = {policy for policy in policies if policy.startswith(FNMT_POLICY_PREFIX)}
+    if fnmt_policies and fnmt_policies != {FNMT_PERSONAL_POLICY}:
         return False
     validity = cert["tbs_certificate"]["validity"]
     return validity["not_before"].native <= datetime.now(timezone.utc) <= validity["not_after"].native
