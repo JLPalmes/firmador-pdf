@@ -41,6 +41,8 @@ class App:
         for value, label in (("installed", "Certificado instalado"), ("file", "Archivo .p12 o .pfx")):
             ttk.Radiobutton(controls, text=label, value=value, variable=self.mode,
                             command=self.update_certificate_controls).pack(side="left", padx=(0, 10))
+        self.close_button = ttk.Button(controls, text="Cerrar", command=self.close)
+        self.close_button.pack(side="right", padx=(8, 0))
         self.button = ttk.Button(controls, text="Firmar y guardar…", command=self.start, state="disabled")
         self.button.pack(side="right")
         self.status_label = ttk.Label(panel, textvariable=self.status, wraplength=550)
@@ -190,6 +192,7 @@ class App:
                 return
             self.button.state(["disabled"])
             self.choose.state(["disabled"])
+            self.close_button.state(["disabled"])
             self.preview.set_locked(True)
             self.status.set("Firmando…")
             self.job = self.executor.submit(
@@ -232,6 +235,7 @@ class App:
         self.preview.set_locked(False)
         self.update_selection()
         self.choose.state(["!disabled"])
+        self.close_button.state(["!disabled"])
 
     def close(self):
         if self.job is None:

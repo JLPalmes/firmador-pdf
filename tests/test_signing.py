@@ -233,8 +233,10 @@ class SigningTest(unittest.TestCase):
             self.assertEqual(tuple(widget["/Rect"]), box)
             appearance = widget["/AP"]["/N"].data
             appearance = re.sub(rb"\\([0-7]{3})", lambda match: bytes([int(match[1], 8)]), appearance)
-            self.assertIn(b"Firmado por Firmador CI", appearance)
-            self.assertRegex(appearance, rb"el \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}")
+            lines = re.findall(rb"\(([^()]*)\) Tj", appearance)
+            self.assertEqual(len(lines), 3)
+            self.assertEqual(lines[:2], [b"Firmado por", b"Firmador CI"])
+            self.assertRegex(lines[2], rb"^el \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2} [+-]\d{4}$")
 
     def test_installed_selector_lists_rsa_identities_regardless_of_profile(self):
         from unittest.mock import patch

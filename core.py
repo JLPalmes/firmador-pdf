@@ -95,7 +95,7 @@ def sign_pdf(source, destination, signer, *, placement=None, allow_hybrid=False)
                 signer_options = {
                     "new_field_spec": fields.SigFieldSpec(name, on_page=page, box=box),
                     "stamp_style": TextStampStyle(
-                        stamp_text="Firmado por %(holder)s\nel %(ts)s",
+                        stamp_text="Firmado por\n%(holder)s\nel %(ts)s",
                         timestamp_format="%d/%m/%Y %H:%M:%S %z",
                         border_width=0,
                     ),
