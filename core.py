@@ -1,0 +1,89 @@
+import base64
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from asn1crypto import x509
+from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+from pyhanko.sign import fields, signers
+
+
+def native_command(*args, data=None):
+    if sys.platform == "win32":
+        name = "WindowsIdentity.exe"
+    elif sys.platform == "darwin":
+        name = "MacIdentity"
+    else:
+        raise RuntimeError("El almacén del sistema requiere Windows o macOS.")
+    helper = Path(__file__).resolve().with_name(name)
+    result = subprocess.run(
+        [str(helper), *args], input=data, capture_output=True, check=False,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+    if result.returncode:
+        raise RuntimeError("El sistema no pudo acceder al certificado o autorizar la firma.")
+    return result.stdout
+
+
+def identities():
+    for line in native_command("list").splitlines():
+        identifier, encoded = line.split()
+        cert = x509.Certificate.load(base64.b64decode(encoded, validate=True))
+        if cert.public_key.algorithm == "rsa":
+            yield identifier.decode("ascii"), cert
+
+
+class InstalledSigner(signers.Signer):
+    def __init__(self, identity):
+        self.identifier, cert = identity
+        super().__init__(signing_cert=cert, embed_roots=False)
+
+    async def async_sign_raw(self, data, digest_algorithm, dry_run=False):
+        if digest_algorithm.lower() != "sha256":
+            raise ValueError("El certificado instalado requiere SHA-256.")
+        if dry_run:
+            modulus = self.signing_cert.public_key.parsed["modulus"].native
+            return bytes((modulus.bit_length() + 7) // 8)
+        return base64.b64decode(
+            native_command("sign", self.identifier, data=data).strip(), validate=True
+        )
+
+
+def from_pkcs12(path, password):
+    signer = signers.SimpleSigner.load_pkcs12(pfx_file=path, passphrase=password.encode("utf-8"))
+    if signer is None:
+        raise ValueError("Revisa la contraseña y comprueba que la copia incluye la clave privada.")
+    return signer
+
+
+def sign_pdf(source, destination, signer):
+    source, destination = Path(source), Path(destination)
+    if destination.exists():
+        raise FileExistsError("Elige un nombre de salida que no exista.")
+    temporary = None
+    try:
+        with source.open("rb") as original:
+            writer = IncrementalPdfFileWriter(original)
+            if writer.security_handler is not None:
+                raise ValueError("El PDF está protegido. Selecciona una copia accesible.")
+            existing = {name for name, *_ in fields.enumerate_sig_fields(writer)}
+            name = "Firma"
+            index = 1
+            while name in existing:
+                index += 1
+                name = f"Firma{index}"
+            metadata = signers.PdfSignatureMetadata(
+                field_name=name, md_algorithm="sha256",
+                subfilter=fields.SigSeedSubFilter.PADES,
+            )
+            with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as output:
+                temporary = Path(output.name)
+                signers.PdfSigner(metadata, signer=signer).sign_pdf(writer, output=output)
+        # Hard linking publishes only the complete PDF and fails if another writer
+        # has already created the destination.
+        os.link(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
