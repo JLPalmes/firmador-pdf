@@ -35,22 +35,29 @@ def install_fixture(path, cert):
 
         def powershell(command):
             subprocess.run(
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                ["pwsh.exe", "-NoProfile", "-NonInteractive", "-Command", command],
                 check=True, env=environment,
             )
 
+        open_store = (
+            "$ErrorActionPreference='Stop'; "
+            "$store=[System.Security.Cryptography.X509Certificates.X509Store]::new('My','CurrentUser'); "
+            "$store.Open('ReadWrite'); "
+        )
         try:
             powershell(
-                "$ErrorActionPreference='Stop'; "
-                "$p=ConvertTo-SecureString $env:FIRMADOR_TEST_PASSWORD -AsPlainText -Force; "
-                "Import-PfxCertificate -FilePath $env:FIRMADOR_TEST_PFX -Password $p "
-                r"-CertStoreLocation Cert:\CurrentUser\My | Out-Null"
+                open_store +
+                "$cert=[System.Security.Cryptography.X509Certificates.X509Certificate2]::new("
+                "$env:FIRMADOR_TEST_PFX,$env:FIRMADOR_TEST_PASSWORD,'UserKeySet,PersistKeySet'); "
+                "try { $store.Add($cert) } finally { $cert.Dispose(); $store.Dispose() }"
             )
             yield
         finally:
             powershell(
-                r"Remove-Item ('Cert:\CurrentUser\My\' + $env:FIRMADOR_TEST_THUMBPRINT) "
-                "-ErrorAction SilentlyContinue"
+                open_store +
+                "try { foreach ($cert in $store.Certificates.Find("
+                "'FindByThumbprint',$env:FIRMADOR_TEST_THUMBPRINT,$false)) "
+                "{ $store.Remove($cert); $cert.Dispose() } } finally { $store.Dispose() }"
             )
     elif sys.platform == "darwin":
         keychain = str(path.with_name("test-signing.keychain-db"))
