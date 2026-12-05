@@ -8,6 +8,8 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 from core import HybridPdfError, InstalledSigner, certificate_name, from_pkcs12, identities, sign_pdf
 from preview import PdfPreview
 
+CERTIFICATE_SUFFIXES = {".p12", ".pfx"}
+
 
 class App:
     def __init__(self, window):
@@ -15,9 +17,11 @@ class App:
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.job = None
         self.source = None
+        self.certificate_path = None
         self.mode = tk.StringVar(value="installed")
         self.document = tk.StringVar(value="Ningún documento seleccionado")
         self.status = tk.StringVar()
+        self.certificate_label = tk.StringVar(value="Arrastra aquí el certificado .p12 o .pfx.")
         window.title("Firmador de PDF")
         window.geometry("860x730")
         window.minsize(610, 490)
@@ -36,11 +40,19 @@ class App:
         controls = ttk.Frame(panel)
         controls.pack(fill="x")
         for value, label in (("installed", "Certificado instalado"), ("file", "Archivo .p12 o .pfx")):
-            ttk.Radiobutton(controls, text=label, value=value, variable=self.mode).pack(side="left", padx=(0, 10))
+            ttk.Radiobutton(controls, text=label, value=value, variable=self.mode,
+                            command=self.update_certificate_controls).pack(side="left", padx=(0, 10))
         self.button = ttk.Button(controls, text="Firmar y guardar…", command=self.start, state="disabled")
         self.button.pack(side="right")
-        ttk.Label(panel, textvariable=self.status, wraplength=550).pack(anchor="w", pady=(4, 0))
-        for target in (window, panel, self.preview.canvas):
+        self.status_label = ttk.Label(panel, textvariable=self.status, wraplength=550)
+        self.status_label.pack(anchor="w", pady=(4, 0))
+        self.certificate_row = ttk.Frame(panel)
+        self.choose_certificate_button = ttk.Button(
+            self.certificate_row, text="Abrir certificado…", command=self.choose_certificate
+        )
+        self.choose_certificate_button.pack(side="left", padx=(0, 10))
+        ttk.Label(self.certificate_row, textvariable=self.certificate_label, wraplength=440).pack(side="left")
+        for target in (window, panel, self.preview.canvas, self.certificate_row):
             target.drop_target_register(DND_FILES)
             target.dnd_bind("<<Drop>>", self.drop_source)
 
@@ -54,9 +66,42 @@ class App:
             return "refuse_drop"
         paths = self.window.tk.splitlist(event.data)
         if len(paths) != 1:
-            self.status.set("Arrastra un solo PDF cada vez.")
+            self.status.set("Arrastra un solo archivo cada vez.")
             return "refuse_drop"
-        return "copy" if self.open_source(paths[0]) else "refuse_drop"
+        path = Path(paths[0])
+        if path.suffix.lower() in CERTIFICATE_SUFFIXES:
+            if self.mode.get() != "file":
+                self.status.set("Selecciona «Archivo .p12 o .pfx» para usar este certificado.")
+                return "refuse_drop"
+            accepted = self.set_certificate(path)
+        else:
+            accepted = self.open_source(path)
+        return "copy" if accepted else "refuse_drop"
+
+    def update_certificate_controls(self):
+        if self.mode.get() == "file":
+            self.certificate_row.pack(fill="x", pady=(6, 0), before=self.status_label)
+        else:
+            self.certificate_row.pack_forget()
+        self.choose_certificate_button.config(state="normal" if self.job is None else "disabled")
+
+    def choose_certificate(self):
+        path = filedialog.askopenfilename(
+            parent=self.window, title="Copia del certificado",
+            filetypes=[("Certificado PKCS#12", ("*.p12", "*.pfx"))],
+        )
+        if path and self.set_certificate(Path(path)):
+            return self.certificate_path
+        return None
+
+    def set_certificate(self, path):
+        if path.suffix.lower() not in CERTIFICATE_SUFFIXES or not path.is_file():
+            self.status.set("Selecciona un archivo .p12 o .pfx disponible.")
+            return False
+        self.certificate_path = path
+        self.certificate_label.set(path.name)
+        self.status.set("")
+        return True
 
     def open_source(self, path):
         try:
@@ -124,8 +169,7 @@ class App:
                     return
                 signer = InstalledSigner(identity)
             else:
-                path = filedialog.askopenfilename(parent=self.window,
-                    title="Copia del certificado", filetypes=[("Certificado PKCS#12", ("*.p12", "*.pfx"))])
+                path = self.certificate_path or self.choose_certificate()
                 if not path:
                     return
                 password = simpledialog.askstring("Contraseña", "Contraseña de la copia del certificado",
@@ -148,6 +192,7 @@ class App:
             self.job = self.executor.submit(
                 sign_pdf, self.source, destination, signer, placement=self.preview.placement
             )
+            self.update_certificate_controls()
             self.window.after(100, self.poll, destination, signer)
         except Exception as error:
             messagebox.showerror("No se pudo preparar la firma", str(error), parent=self.window)
@@ -178,6 +223,7 @@ class App:
             self.status.set("No se pudo completar la firma.")
             messagebox.showerror("Error de firma", str(error), parent=self.window)
         self.job = None
+        self.update_certificate_controls()
         self.preview.set_locked(False)
         self.update_selection()
         self.choose.state(["!disabled"])
