@@ -95,13 +95,25 @@ class SigningTest(unittest.TestCase):
             .not_valid_before(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1))
             .not_valid_after(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1))
             .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(
+                digital_signature=True, content_commitment=True, key_encipherment=False,
+                data_encipherment=False, key_agreement=False, key_cert_sign=True,
+                crl_sign=False, encipher_only=False, decipher_only=False,
+            ), critical=True)
             .sign(key, hashes.SHA256())
         )
         self.der = self.cert.public_bytes(serialization.Encoding.DER)
         self.pfx = self.root / "Copia de prueba.pfx"
+        # The macOS security CLI requires a compatible PKCS#12 encoding.
+        encryption = (
+            serialization.PrivateFormat.PKCS12.encryption_builder()
+            .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
+            .hmac_hash(hashes.SHA1())
+            .build(PASSWORD.encode())
+        )
         self.pfx.write_bytes(pkcs12.serialize_key_and_certificates(
             b"Firmador CI", key, self.cert, None,
-            serialization.BestAvailableEncryption(PASSWORD.encode()),
+            encryption,
         ))
 
     def check_signature(self, signed):
@@ -119,6 +131,7 @@ class SigningTest(unittest.TestCase):
             )
             self.assertTrue(result.intact)
             self.assertTrue(result.valid)
+            self.assertTrue(result.trusted)
         self.assertEqual(self.source.read_bytes(), self.original)
 
     def test_pkcs12_and_existing_output(self):
