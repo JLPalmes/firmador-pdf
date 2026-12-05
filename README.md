@@ -1,5 +1,7 @@
 # Firmador de PDF
 
+**Autor: Juan Luis Palmés Martín.**
+
 Aplicación de escritorio para firmar PDF localmente. Tk proporciona la interfaz
 y pyHanko compone la firma PAdES. Los certificados instalados usan un componente
 pequeño por plataforma que solicita la operación de firma al sistema. La clave

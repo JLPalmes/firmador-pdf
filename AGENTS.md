@@ -11,6 +11,8 @@
 
 ## Requisitos confirmados de Firmador de PDF
 
+- Acredita a Juan Luis Palmés Martín en la aplicación, en Ayuda → Acerca de, y en el README de GitHub.
+
 - Aplicación de escritorio autónoma para Windows y macOS. El paquete debe incluir las dependencias de ejecución y funcionar sin AutoFirma.
 - Firma PAdES local con certificado FNMT instalado en el almacén del usuario o el Llavero, y con copias PKCS#12 (.p12 y .pfx).
 - Guarda una copia firmada sin sobrescribir el documento original. La contraseña del archivo se usa dentro de la aplicación.

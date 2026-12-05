@@ -1,6 +1,7 @@
-[Setup]
+﻿[Setup]
 AppId={{61DAFE02-3B65-4195-930F-AAF9A019BC59}
 AppName=Firmador de PDF
+AppPublisher=Juan Luis Palmés Martín
 AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\Firmador de PDF
 DisableProgramGroupPage=yes

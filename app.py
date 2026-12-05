@@ -25,6 +25,11 @@ class App:
         window.geometry("860x730")
         window.minsize(610, 490)
         window.protocol("WM_DELETE_WINDOW", self.close)
+        menu = tk.Menu(window)
+        help_menu = tk.Menu(menu, name="help", tearoff=False)
+        help_menu.add_command(label="Acerca de", command=self.show_about)
+        menu.add_cascade(label="Ayuda", menu=help_menu)
+        window.config(menu=menu)
         panel = ttk.Frame(window, padding=16)
         panel.pack(fill="both", expand=True)
         header = ttk.Frame(panel)
@@ -56,6 +61,13 @@ class App:
         for target in (window, panel, self.preview.canvas, self.certificate_row):
             target.drop_target_register(DND_FILES)
             target.dnd_bind("<<Drop>>", self.drop_source)
+
+    def show_about(self):
+        messagebox.showinfo(
+            "Acerca de Firmador de PDF",
+            "Firmador de PDF\n\nAutor: Juan Luis Palmés Martín\nLicencia: GNU AGPL v3",
+            parent=self.window,
+        )
 
     def choose_source(self):
         path = filedialog.askopenfilename(parent=self.window, filetypes=[("Documento PDF", "*.pdf")])
