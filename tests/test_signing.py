@@ -188,6 +188,22 @@ class SigningTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             sign_pdf(self.source, signed, signer)
         self.assertEqual(signed.read_bytes(), existing)
+        signed.write_bytes(b"previous contents")
+        sign_pdf(self.source, signed, signer, replace_existing=True)
+        self.check_signature(signed)
+        with self.assertRaises(ValueError):
+            sign_pdf(self.source, self.source, signer, replace_existing=True)
+        self.assertEqual(self.source.read_bytes(), self.original)
+
+    def test_failed_signature_preserves_confirmed_destination(self):
+        from unittest.mock import patch
+        signer = from_pkcs12(self.pfx, PASSWORD)
+        signed = self.root / "Documento firmado.pdf"
+        signed.write_bytes(b"previous contents")
+        with patch("core.signers.PdfSigner.sign_pdf", side_effect=RuntimeError("test failure")):
+            with self.assertRaises(RuntimeError):
+                sign_pdf(self.source, signed, signer, replace_existing=True)
+        self.assertEqual(signed.read_bytes(), b"previous contents")
 
     def test_hybrid_pdf_requires_approval_and_preserves_input(self):
         self.original = hybrid_pdf()

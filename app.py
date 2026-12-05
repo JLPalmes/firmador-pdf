@@ -187,8 +187,20 @@ class App:
                 parent=self.window, title="Guardar PDF firmado", defaultextension=".pdf",
                 filetypes=[("Documento PDF", "*.pdf")], initialdir=self.source.parent,
                 initialfile=self.source.stem + "-firmado.pdf",
+                confirmoverwrite=False,
             )
             if not destination:
+                return
+            destination = Path(destination)
+            if self.source.resolve() == destination.resolve() or (
+                destination.exists() and self.source.samefile(destination)
+            ):
+                raise ValueError("Guarda el PDF firmado con un nombre diferente al del original.")
+            replace_existing = destination.exists()
+            if replace_existing and not messagebox.askyesno(
+                "Reemplazar PDF", f"Ya existe «{destination.name}». ¿Quieres reemplazarlo?",
+                parent=self.window, default=messagebox.NO,
+            ):
                 return
             self.button.state(["disabled"])
             self.choose.state(["disabled"])
@@ -196,16 +208,17 @@ class App:
             self.preview.set_locked(True)
             self.status.set("Firmando…")
             self.job = self.executor.submit(
-                sign_pdf, self.source, destination, signer, placement=self.preview.placement
+                sign_pdf, self.source, destination, signer, placement=self.preview.placement,
+                replace_existing=replace_existing,
             )
             self.update_certificate_controls()
-            self.window.after(100, self.poll, destination, signer)
+            self.window.after(100, self.poll, destination, signer, replace_existing)
         except Exception as error:
             messagebox.showerror("No se pudo preparar la firma", str(error), parent=self.window)
 
-    def poll(self, destination, signer):
+    def poll(self, destination, signer, replace_existing):
         if not self.job.done():
-            self.window.after(100, self.poll, destination, signer)
+            self.window.after(100, self.poll, destination, signer, replace_existing)
             return
         from core import HybridPdfError, sign_pdf
 
@@ -222,9 +235,10 @@ class App:
             ):
                 self.job = self.executor.submit(
                     sign_pdf, self.source, destination, signer,
-                    placement=self.preview.placement, allow_hybrid=True
+                    placement=self.preview.placement, allow_hybrid=True,
+                    replace_existing=replace_existing,
                 )
-                self.window.after(100, self.poll, destination, signer)
+                self.window.after(100, self.poll, destination, signer, replace_existing)
                 return
             self.status.set("Firma cancelada.")
         except Exception as error:

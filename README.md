@@ -8,9 +8,15 @@ copia en memoria con la contraseña introducida en la interfaz.
 
 ## Instalación
 
-En Windows, extraer el instalador del ZIP y ejecutarlo. La aplicación queda
+Descarga el instalador desde la [última versión](https://github.com/JLPalmes/firmador-pdf/releases/latest).
+En Windows, ejecuta el instalador `.exe`. La aplicación queda
 disponible en el menú Inicio y se puede desinstalar desde Aplicaciones instaladas.
 En macOS, abrir la imagen DMG y arrastrar Firmador de PDF a Aplicaciones.
+
+## Licencia
+
+Firmador de PDF se distribuye bajo la [GNU Affero General Public License, versión 3](LICENSE).
+Las dependencias conservan sus propias licencias. Los avisos se incluyen en los paquetes.
 
 ## Construcción
 

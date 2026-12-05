@@ -4,6 +4,7 @@ AppName=Firmador de PDF
 AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\Firmador de PDF
 DisableProgramGroupPage=yes
+UsePreviousTasks=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\Firmador de PDF.exe
@@ -22,6 +23,10 @@ Source: "..\dist\Firmador de PDF\*"; DestDir: "{app}"; Flags: ignoreversion recu
 
 [Icons]
 Name: "{userprograms}\Firmador de PDF"; Filename: "{app}\Firmador de PDF.exe"
+Name: "{userdesktop}\Firmador de PDF"; Filename: "{app}\Firmador de PDF.exe"; Tasks: desktopicon
+
+[Tasks]
+Name: "desktopicon"; Description: "Crear un acceso directo en el Escritorio"
 
 [Run]
 Filename: "{app}\Firmador de PDF.exe"; Description: "Abrir Firmador de PDF"; Flags: nowait postinstall skipifsilent

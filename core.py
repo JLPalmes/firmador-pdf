@@ -66,10 +66,14 @@ class HybridPdfError(ValueError):
     """The document requires explicit approval for hybrid parsing."""
 
 
-def sign_pdf(source, destination, signer, *, placement=None, allow_hybrid=False):
+def sign_pdf(source, destination, signer, *, placement=None, allow_hybrid=False, replace_existing=False):
     source, destination = Path(source), Path(destination)
-    if destination.exists():
-        raise FileExistsError("Elige un nombre de salida que no exista.")
+    if source.resolve() == destination.resolve() or (
+        destination.exists() and source.samefile(destination)
+    ):
+        raise ValueError("Guarda el PDF firmado con un nombre diferente al del original.")
+    if not replace_existing and os.path.lexists(destination):
+        raise FileExistsError("Ya existe un PDF en el destino. Confirma su reemplazo o elige otro nombre.")
     temporary = None
     try:
         with source.open("rb") as original:
@@ -106,9 +110,11 @@ def sign_pdf(source, destination, signer, *, placement=None, allow_hybrid=False)
                 signers.PdfSigner(metadata, signer=signer, **signer_options).sign_pdf(
                     writer, output=output, appearance_text_params=appearance
                 )
-        # Hard linking publishes only the complete PDF and fails if another writer
-        # has already created the destination.
-        os.link(temporary, destination)
+        if replace_existing:
+            os.replace(temporary, destination)
+        else:
+            # Publish the complete output without clobbering a new destination.
+            os.link(temporary, destination)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
