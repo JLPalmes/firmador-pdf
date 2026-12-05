@@ -1,4 +1,5 @@
 import base64
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import subprocess
@@ -37,6 +38,18 @@ def identities():
         cert = x509.Certificate.load(base64.b64decode(encoded, validate=True))
         if cert.public_key.algorithm == "rsa":
             yield identifier.decode("ascii"), cert
+
+
+def is_signing_candidate(cert, *, now=None):
+    now = datetime.now(timezone.utc) if now is None else now
+    validity = cert["tbs_certificate"]["validity"]
+    if cert.ca or not validity["not_before"].native <= now <= validity["not_after"].native:
+        return False
+    extended = cert.extended_key_usage_value
+    if extended is not None and set(extended.native) == {"server_auth"}:
+        return False
+    usage = cert.key_usage_value
+    return usage is None or bool(usage.native & {"digital_signature", "non_repudiation"})
 
 
 class InstalledSigner(signers.Signer):

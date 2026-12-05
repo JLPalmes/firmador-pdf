@@ -2,7 +2,7 @@ param([string]$Python = "python")
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    $version = '1.0.1'
+    $version = '1.0.2'
     $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
     if (!(Test-Path -LiteralPath $iscc)) { throw "No se encontró Inno Setup 6." }
     New-Item -ItemType Directory -Force build/native | Out-Null

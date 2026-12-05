@@ -15,6 +15,11 @@ En Windows, ejecuta el instalador `.exe`. La aplicación queda
 disponible en el menú Inicio y se puede desinstalar desde Aplicaciones instaladas.
 En macOS, abrir la imagen DMG y arrastrar Firmador de PDF a Aplicaciones.
 
+El selector de certificados instalados muestra primero los vigentes aptos para
+firmar. «Mostrar todos» abre la lista completa de identidades compatibles.
+«Recordar como mi certificado» guarda localmente la huella del certificado y lo
+muestra por defecto mientras siga cumpliendo el filtro.
+
 ## Licencia
 
 Firmador de PDF se distribuye bajo la [GNU Affero General Public License, versión 3](LICENSE).

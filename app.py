@@ -139,7 +139,11 @@ class App:
         self.button.config(state="normal" if placement and self.job is None else "disabled")
 
     def pick_identity(self, entries):
-        from core import certificate_name
+        from certificate_preferences import (
+            certificate_fingerprint, preference_path, read_preferred_certificate,
+            save_preferred_certificate, visible_certificates,
+        )
+        from core import certificate_name, is_signing_candidate
 
         dialog = tk.Toplevel(self.window)
         dialog.title("Seleccionar certificado")
@@ -147,29 +151,83 @@ class App:
         dialog.grab_set()
         panel = ttk.Frame(dialog, padding=16)
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="Certificados instalados con clave privada").pack(anchor="w")
-        selection = tk.Listbox(panel, width=82, height=min(len(entries), 10), exportselection=False)
+        summary = tk.StringVar()
+        show_all = tk.BooleanVar()
+        remember = tk.BooleanVar()
+        settings = preference_path()
+        preferred = read_preferred_certificate(settings)
+        eligible = {certificate_fingerprint(cert) for _, cert in entries if is_signing_candidate(cert)}
+        ttk.Label(panel, textvariable=summary).pack(anchor="w")
+        selection = tk.Listbox(panel, width=92, height=min(len(entries), 10), exportselection=False)
         selection.pack(fill="both", expand=True, pady=8)
-        for _, cert in entries:
-            holder = certificate_name(cert)
-            issuer = cert.issuer.native.get("common_name") or cert.issuer.human_friendly
-            expires = cert["tbs_certificate"]["validity"]["not_after"].native.date()
-            selection.insert("end", f"{holder} · {issuer} · Caduca {expires:%d/%m/%Y}")
-        selection.selection_set(0)
-        selection.focus_set()
         picked = []
+        visible = []
+
+        def update_selection(event=None):
+            index = selection.curselection()
+            fingerprint = certificate_fingerprint(visible[index[0]][1]) if index else ""
+            remember.set(bool(fingerprint and fingerprint == preferred))
+            remember_button.config(state="normal" if fingerprint in eligible else "disabled")
+            use_button.config(state="normal" if index else "disabled")
+
+        def refresh():
+            visible[:] = visible_certificates(entries, eligible, preferred, show_all.get())
+            selection.delete(0, "end")
+            index = 0
+            for row, (_, cert) in enumerate(visible):
+                fingerprint = certificate_fingerprint(cert)
+                holder = certificate_name(cert)
+                issuer = cert.issuer.native.get("common_name") or cert.issuer.human_friendly
+                expires = cert["tbs_certificate"]["validity"]["not_after"].native.date()
+                annotation = " · Fuera del filtro de firma" if fingerprint not in eligible else ""
+                selection.insert("end", f"{holder} · {issuer} · Caduca {expires:%d/%m/%Y}{annotation}")
+                if fingerprint == preferred:
+                    index = row
+            if visible:
+                selection.selection_set(index)
+                selection.see(index)
+            if show_all.get():
+                summary.set("Todos los certificados instalados con clave privada")
+            elif preferred in eligible:
+                summary.set("Tu certificado preferido")
+            elif visible:
+                summary.set("Certificados vigentes aptos para firmar")
+            else:
+                summary.set("Ningún certificado cumple el filtro. Puedes activar «Mostrar todos».")
+            update_selection()
 
         def accept(event=None):
             index = selection.curselection()
             if index:
-                picked.append(entries[index[0]])
+                entry = visible[index[0]]
+                fingerprint = certificate_fingerprint(entry[1])
+                try:
+                    if remember.get() and fingerprint in eligible:
+                        save_preferred_certificate(settings, fingerprint)
+                    elif fingerprint == preferred:
+                        save_preferred_certificate(settings, "")
+                except OSError:
+                    messagebox.showwarning(
+                        "Preferencia del certificado", "No se pudo guardar la preferencia del certificado.",
+                        parent=dialog,
+                    )
+                picked.append(entry)
                 dialog.destroy()
 
+        options = ttk.Frame(panel)
+        options.pack(fill="x", pady=(0, 8))
+        ttk.Checkbutton(options, text="Mostrar todos", variable=show_all, command=refresh).pack(side="left")
+        remember_button = ttk.Checkbutton(options, text="Recordar como mi certificado", variable=remember)
+        remember_button.pack(side="left", padx=(16, 0))
+        selection.bind("<<ListboxSelect>>", update_selection)
         selection.bind("<Return>", accept)
         selection.bind("<Double-Button-1>", accept)
         dialog.bind("<Escape>", lambda event: dialog.destroy())
-        ttk.Button(panel, text="Usar certificado", command=accept).pack(side="right")
+        use_button = ttk.Button(panel, text="Usar certificado", command=accept)
+        use_button.pack(side="right")
         ttk.Button(panel, text="Cancelar", command=dialog.destroy).pack(side="right", padx=8)
+        refresh()
+        selection.focus_set()
         self.window.wait_window(dialog)
         return picked[0] if picked else None
 

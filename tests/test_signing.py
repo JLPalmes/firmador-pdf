@@ -20,7 +20,11 @@ from pyhanko.sign.validation import validate_pdf_signature
 from pyhanko_certvalidator import ValidationContext
 import pypdfium2 as pdfium
 
-from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, sign_pdf
+from certificate_preferences import (
+    certificate_fingerprint, read_preferred_certificate, save_preferred_certificate,
+    visible_certificates,
+)
+from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, is_signing_candidate, sign_pdf
 from preview import pdf_rectangle
 
 
@@ -283,10 +287,32 @@ class SigningTest(unittest.TestCase):
             encoded = base64.b64encode(cert.public_bytes(serialization.Encoding.DER))
             lines.append(identifier.encode("ascii") + b" " + encoded)
         with patch("core.native_command", return_value=b"\n".join(lines)):
+            entries = list(identities())
             self.assertEqual(
-                [identifier for identifier, _ in identities()],
+                [identifier for identifier, _ in entries],
                 [identifier for identifier, _, _, _ in variants],
             )
+        eligible = {certificate_fingerprint(cert) for _, cert in entries if is_signing_candidate(cert)}
+        filtered = visible_certificates(entries, eligible, "")
+        self.assertIn("machine", [identifier for identifier, _ in filtered])
+        self.assertNotIn("server", [identifier for identifier, _ in filtered])
+        cert = filtered[0][1]
+        with patch.object(type(cert), "key_usage_value", None):
+            self.assertTrue(is_signing_candidate(cert))
+        from asn1crypto.x509 import KeyUsage
+        with patch.object(type(cert), "key_usage_value", KeyUsage({"key_encipherment"})):
+            self.assertFalse(is_signing_candidate(cert))
+        future = datetime.datetime(9999, 1, 1, tzinfo=datetime.timezone.utc)
+        self.assertFalse(any(is_signing_candidate(cert, now=future) for _, cert in filtered))
+        preferred = certificate_fingerprint(filtered[0][1])
+        settings = self.root / "settings" / "preferred.txt"
+        save_preferred_certificate(settings, preferred)
+        self.assertEqual(read_preferred_certificate(settings), preferred)
+        self.assertEqual(visible_certificates(entries, eligible, preferred), filtered[:1])
+        self.assertEqual(visible_certificates(entries, eligible, preferred, show_all=True), entries)
+        self.assertEqual(visible_certificates(entries, eligible, "missing"), filtered)
+        save_preferred_certificate(settings, "")
+        self.assertEqual(read_preferred_certificate(settings), "")
 
     def test_installed_certificate(self):
         with install_fixture(self.pfx, self.cert):
