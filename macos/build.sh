@@ -9,4 +9,4 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 ditto "dist/Firmador de PDF.app" "$stage/Firmador de PDF.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -ov -volname "Firmador de PDF" -srcfolder "$stage" -format UDZO "dist/Firmador-de-PDF-0.2.4-macOS-$(uname -m).dmg"
+hdiutil create -ov -volname "Firmador de PDF" -srcfolder "$stage" -format UDZO "dist/Firmador-de-PDF-0.2.5-macOS-$(uname -m).dmg"

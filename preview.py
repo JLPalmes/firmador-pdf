@@ -2,10 +2,6 @@ import math
 import tkinter as tk
 from tkinter import ttk
 
-from PIL import ImageTk
-import pypdfium2 as pdfium
-
-
 class PdfPreview(ttk.Frame):
     def __init__(self, parent, on_selection):
         super().__init__(parent)
@@ -37,6 +33,8 @@ class PdfPreview(ttk.Frame):
         self.update_navigation()
 
     def load(self, path):
+        import pypdfium2 as pdfium
+
         document = pdfium.PdfDocument(path)
         try:
             page = document[0]
@@ -98,6 +96,8 @@ class PdfPreview(ttk.Frame):
             return
         page_width, page_height = self.page.get_size()
         scale = max(0.01, min((width - 24) / page_width, (height - 24) / page_height))
+        from PIL import ImageTk
+
         bitmap = self.page.render(scale=scale)
         try:
             self.position = bitmap.get_posconv(self.page)
@@ -107,11 +107,16 @@ class PdfPreview(ttk.Frame):
         self.image_x = (width - self.image.width()) // 2
         self.image_y = (height - self.image.height()) // 2
         self.canvas.create_image(self.image_x, self.image_y, image=self.image, anchor="nw")
+        self.show_selection()
+
+    def show_selection(self):
         if self.placement and self.placement[0] == self.index:
             left, bottom, right, top = self.placement[1]
             start = self.position.to_bitmap(left, bottom)
             end = self.position.to_bitmap(right, top)
             self.draw_box(start, end)
+        else:
+            self.canvas.delete("selection")
 
     def bitmap_point(self, event):
         return (
@@ -145,7 +150,7 @@ class PdfPreview(ttk.Frame):
         self.drag_start = None
         if abs(start[0] - end[0]) >= 12 and abs(start[1] - end[1]) >= 12:
             self.placement = (self.index, pdf_rectangle(self.position, start, end))
-        self.render()
+        self.show_selection()
         self.on_selection()
 
 

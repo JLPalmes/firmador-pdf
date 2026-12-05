@@ -12,11 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2022
-            platform: windows
-          - os: macos-15
-            platform: macos
+        os: [windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -34,10 +30,36 @@ jobs:
       - if: runner.os == 'macOS'
         run: cp build/native/MacIdentity .
       - run: python -m unittest discover -s tests -v
+      - name: Verify the packaged Windows app opens
+        if: runner.os == 'Windows'
+        run: |
+          $exe = Get-ChildItem 'dist/Firmador-de-PDF-*-Windows/*.exe' | Select-Object -First 1
+          if (!$exe) { throw "Windows executable not found" }
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $process = Start-Process -FilePath $exe.FullName -PassThru
+          try {
+            do {
+              $process.Refresh()
+              if ($process.HasExited) { throw "App exited during startup ($($process.ExitCode))" }
+              if ($process.MainWindowTitle -eq 'Firmador de PDF') {
+                Write-Output ("Main window opened in {0:N2} seconds" -f $timer.Elapsed.TotalSeconds)
+                break
+              }
+              if ($timer.Elapsed.TotalSeconds -gt 30) { throw "App window did not appear" }
+              Start-Sleep -Milliseconds 100
+            } while ($true)
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+          }
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
         with:
-          name: Firmador-de-PDF-${{ matrix.platform }}
-          path: |
-            dist/*.exe
-            dist/*.dmg
+          name: Firmador-de-PDF-windows
+          path: dist/Firmador-de-PDF-*-Windows/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Firmador-de-PDF-macos
+          path: dist/*.dmg
           if-no-files-found: error

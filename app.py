@@ -5,7 +5,6 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
-from core import HybridPdfError, InstalledSigner, certificate_name, from_pkcs12, identities, sign_pdf
 from preview import PdfPreview
 
 CERTIFICATE_SUFFIXES = {".p12", ".pfx"}
@@ -126,6 +125,8 @@ class App:
         self.button.config(state="normal" if placement and self.job is None else "disabled")
 
     def pick_identity(self, entries):
+        from core import certificate_name
+
         dialog = tk.Toplevel(self.window)
         dialog.title("Seleccionar certificado")
         dialog.transient(self.window)
@@ -160,6 +161,8 @@ class App:
 
     def start(self):
         try:
+            from core import InstalledSigner, from_pkcs12, identities, sign_pdf
+
             if self.mode.get() == "installed":
                 entries = list(identities())
                 if not entries:
@@ -201,6 +204,8 @@ class App:
         if not self.job.done():
             self.window.after(100, self.poll, destination, signer)
             return
+        from core import HybridPdfError, sign_pdf
+
         try:
             self.job.result()
             self.status.set("PDF firmado guardado.")
