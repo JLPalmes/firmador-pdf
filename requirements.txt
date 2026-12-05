@@ -1,1 +1,4 @@
 pyHanko==0.25.1
+pypdfium2==5.15.2
+Pillow>=11,<13
+tkinterdnd2==0.4.3

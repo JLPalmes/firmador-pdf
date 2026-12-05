@@ -1,4 +1,5 @@
 import base64
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import subprocess
@@ -8,6 +9,21 @@ import tempfile
 from asn1crypto import x509
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.sign import fields, signers
+from pyhanko.stamp import TextStampStyle
+
+
+def certificate_name(cert):
+    return cert.subject.native.get("common_name") or cert.subject.human_friendly
+
+
+def user_signing_certificate(cert):
+    if cert.ca or cert.public_key.algorithm != "rsa":
+        return False
+    usage = cert.key_usage_value
+    if usage is not None and not {"digital_signature", "non_repudiation"} & usage.native:
+        return False
+    validity = cert["tbs_certificate"]["validity"]
+    return validity["not_before"].native <= datetime.now(timezone.utc) <= validity["not_after"].native
 
 
 def native_command(*args, data=None):
@@ -31,7 +47,7 @@ def identities():
     for line in native_command("list").splitlines():
         identifier, encoded = line.split()
         cert = x509.Certificate.load(base64.b64decode(encoded, validate=True))
-        if cert.public_key.algorithm == "rsa":
+        if user_signing_certificate(cert):
             yield identifier.decode("ascii"), cert
 
 
@@ -62,7 +78,7 @@ class HybridPdfError(ValueError):
     """The document requires explicit approval for hybrid parsing."""
 
 
-def sign_pdf(source, destination, signer, *, allow_hybrid=False):
+def sign_pdf(source, destination, signer, *, placement=None, allow_hybrid=False):
     source, destination = Path(source), Path(destination)
     if destination.exists():
         raise FileExistsError("Elige un nombre de salida que no exista.")
@@ -84,9 +100,24 @@ def sign_pdf(source, destination, signer, *, allow_hybrid=False):
                 field_name=name, md_algorithm="sha256",
                 subfilter=fields.SigSeedSubFilter.PADES,
             )
+            signer_options = {}
+            appearance = None
+            if placement is not None:
+                page, box = placement
+                signer_options = {
+                    "new_field_spec": fields.SigFieldSpec(name, on_page=page, box=box),
+                    "stamp_style": TextStampStyle(
+                        stamp_text="Firmado por %(holder)s\nel %(ts)s",
+                        timestamp_format="%d/%m/%Y %H:%M:%S %z",
+                        border_width=0,
+                    ),
+                }
+                appearance = {"holder": certificate_name(signer.signing_cert)}
             with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as output:
                 temporary = Path(output.name)
-                signers.PdfSigner(metadata, signer=signer).sign_pdf(writer, output=output)
+                signers.PdfSigner(metadata, signer=signer, **signer_options).sign_pdf(
+                    writer, output=output, appearance_text_params=appearance
+                )
         # Hard linking publishes only the complete PDF and fails if another writer
         # has already created the destination.
         os.link(temporary, destination)

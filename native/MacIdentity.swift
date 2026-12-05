@@ -4,10 +4,18 @@ import Security
 
 func run() -> Int32 {
     let args = CommandLine.arguments
+    var searchList: CFArray?
+    // Security.framework defines 0 as kSecPreferencesDomainUser.
+    let userDomain = SecPreferencesDomain(rawValue: 0)!
+    guard SecKeychainCopyDomainSearchList(userDomain, &searchList) == errSecSuccess,
+          let searchList = searchList, CFArrayGetCount(searchList) > 0 else {
+        return args.count == 2 && args[1] == "list" ? 0 : 1
+    }
     let query: [String: Any] = [
         kSecClass as String: kSecClassIdentity,
         kSecReturnRef as String: true,
-        kSecMatchLimit as String: kSecMatchLimitAll
+        kSecMatchLimit as String: kSecMatchLimitAll,
+        kSecMatchSearchList as String: searchList
     ]
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)

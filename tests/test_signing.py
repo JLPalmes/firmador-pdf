@@ -16,8 +16,10 @@ from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.pdf_utils.writer import PageObject, PdfFileWriter
 from pyhanko.sign.validation import validate_pdf_signature
 from pyhanko_certvalidator import ValidationContext
+import pypdfium2 as pdfium
 
-from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, sign_pdf
+from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, sign_pdf, user_signing_certificate
+from preview import pdf_rectangle
 
 
 PASSWORD = "fixture-only"
@@ -118,6 +120,7 @@ class SigningTest(unittest.TestCase):
         writer = PdfFileWriter()
         stream = writer.add_object(generic.StreamObject(stream_data=b""))
         writer.insert_page(PageObject(stream, (0, 0, 300, 300)))
+        writer.insert_page(PageObject(stream, (0, 0, 300, 300)), after=0)
         with self.source.open("wb") as file:
             writer.write(file)
         self.original = self.source.read_bytes()
@@ -129,10 +132,10 @@ class SigningTest(unittest.TestCase):
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1))
             .not_valid_after(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1))
-            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(x509.KeyUsage(
                 digital_signature=True, content_commitment=True, key_encipherment=False,
-                data_encipherment=False, key_agreement=False, key_cert_sign=True,
+                data_encipherment=False, key_agreement=False, key_cert_sign=False,
                 crl_sign=False, encipher_only=False, decipher_only=False,
             ), critical=True)
             .sign(key, hashes.SHA256())
@@ -193,6 +196,47 @@ class SigningTest(unittest.TestCase):
     def test_pkcs12_rejects_bad_password(self):
         with self.assertRaises(ValueError):
             from_pkcs12(self.pfx, "wrong")
+
+    def test_visible_signature_uses_selected_page_and_rectangle(self):
+        signed = self.root / "Firma visible.pdf"
+        signer = from_pkcs12(self.pfx, PASSWORD)
+        with pdfium.PdfDocument(self.source) as document:
+            page = document[1]
+            bitmap = page.render(scale=1)
+            try:
+                box = pdf_rectangle(bitmap.get_posconv(page), (30, 240), (260, 275))
+                self.assertEqual(box, (30, 25, 260, 60))
+            finally:
+                bitmap.close()
+            page.set_rotation(90)
+            bitmap = page.render(scale=1)
+            try:
+                converter = bitmap.get_posconv(page)
+                self.assertEqual(pdf_rectangle(converter, converter.to_bitmap(30, 25),
+                                               converter.to_bitmap(260, 60)), box)
+            finally:
+                bitmap.close()
+        sign_pdf(self.source, signed, signer, placement=(1, box))
+        self.check_signature(signed)
+        with signed.open("rb") as file:
+            reader = PdfFileReader(file)
+            widget = reader.embedded_signatures[0].sig_field
+            second_page = reader.root["/Pages"]["/Kids"][1].get_object()
+            self.assertEqual(len(second_page["/Annots"]), 1)
+            self.assertEqual(tuple(widget["/Rect"]), box)
+            appearance = widget["/AP"]["/N"].data
+            self.assertIn(b"Firmado por Firmador CI", appearance)
+            self.assertRegex(appearance, rb"el \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}")
+
+    def test_certificate_filter_excludes_authorities_and_expired_certificates(self):
+        from unittest.mock import patch
+        cert = from_pkcs12(self.pfx, PASSWORD).signing_cert
+        self.assertTrue(user_signing_certificate(cert))
+        with patch.object(type(cert), "ca", True):
+            self.assertFalse(user_signing_certificate(cert))
+        with patch("core.datetime") as clock:
+            clock.now.return_value = datetime.datetime(2099, 1, 1, tzinfo=datetime.timezone.utc)
+            self.assertFalse(user_signing_certificate(cert))
 
     def test_installed_certificate(self):
         with install_fixture(self.pfx, self.cert):
