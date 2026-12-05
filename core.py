@@ -44,7 +44,7 @@ class InstalledSigner(signers.Signer):
         if digest_algorithm.lower() != "sha256":
             raise ValueError("El certificado instalado requiere SHA-256.")
         if dry_run:
-            modulus = self.signing_cert.public_key.parsed["modulus"].native
+            modulus = self.signing_cert.public_key["public_key"].parsed["modulus"].native
             return bytes((modulus.bit_length() + 7) // 8)
         return base64.b64decode(
             native_command("sign", self.identifier, data=data).strip(), validate=True
