@@ -21,6 +21,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt PyInstaller==6.12.0
+      - name: Ensure Inno Setup is available
+        if: runner.os == 'Windows'
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $iscc)) { choco install innosetup -y --no-progress }
       - if: runner.os == 'Windows'
         run: ./windows/build.ps1
       - if: runner.os == 'macOS'
@@ -30,13 +35,21 @@ jobs:
       - if: runner.os == 'macOS'
         run: cp build/native/MacIdentity .
       - run: python -m unittest discover -s tests -v
-      - name: Verify the packaged Windows app opens
+      - name: Verify Windows installation
         if: runner.os == 'Windows'
         run: |
-          $exe = Get-ChildItem 'dist/Firmador-de-PDF-*-Windows/*.exe' | Select-Object -First 1
-          if (!$exe) { throw "Windows executable not found" }
+          $installer = Get-ChildItem 'dist/Firmador-de-PDF-*-Instalador-Windows.exe' | Select-Object -First 1
+          if (!$installer) { throw "Windows installer not found" }
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw "Installation failed ($($setup.ExitCode))" }
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\Firmador de PDF'
+          $exe = Join-Path $folder 'Firmador de PDF.exe'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Firmador de PDF.lnk'
+          if (!(Test-Path -LiteralPath $shortcut)) { throw "Start menu shortcut not found" }
+          $registration = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{61DAFE02-3B65-4195-930F-AAF9A019BC59}_is1'
+          if ($registration.DisplayName -notlike 'Firmador de PDF*') { throw "Uninstall registration not found" }
           $timer = [Diagnostics.Stopwatch]::StartNew()
-          $process = Start-Process -FilePath $exe.FullName -PassThru
+          $process = Start-Process -FilePath $exe -PassThru
           try {
             do {
               $process.Refresh()
@@ -49,13 +62,19 @@ jobs:
               Start-Sleep -Milliseconds 100
             } while ($true)
           } finally {
-            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+            if (!$process.HasExited) {
+              Stop-Process -Id $process.Id
+              $process.WaitForExit()
+            }
           }
+          $uninstaller = Get-ChildItem -LiteralPath $folder -Filter 'unins*.exe' | Select-Object -First 1
+          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          if ($remove.ExitCode -ne 0 -or (Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $shortcut)) { throw "Uninstall did not remove the app and shortcut" }
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: Firmador-de-PDF-windows
-          path: dist/Firmador-de-PDF-*-Windows/
+          path: dist/Firmador-de-PDF-*-Instalador-Windows.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
