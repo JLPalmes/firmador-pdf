@@ -20,7 +20,7 @@ from pyhanko.sign.validation import validate_pdf_signature
 from pyhanko_certvalidator import ValidationContext
 import pypdfium2 as pdfium
 
-from core import HybridPdfError, InstalledSigner, certificate_rejection, from_pkcs12, identities, sign_pdf
+from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, sign_pdf
 from preview import pdf_rectangle
 
 
@@ -236,18 +236,7 @@ class SigningTest(unittest.TestCase):
             self.assertIn(b"Firmado por Firmador CI", appearance)
             self.assertRegex(appearance, rb"el \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}")
 
-    def test_certificate_filter_excludes_authorities_and_expired_certificates(self):
-        from unittest.mock import patch
-        cert = from_pkcs12(self.pfx, PASSWORD).signing_cert
-        self.assertIsNone(certificate_rejection(cert))
-        with patch.object(type(cert), "ca", True):
-            self.assertEqual(certificate_rejection(cert), "certificado de autoridad")
-        with patch("core.datetime") as clock:
-            clock.now.return_value = datetime.datetime(2099, 1, 1, tzinfo=datetime.timezone.utc)
-            self.assertEqual(certificate_rejection(cert), "certificado caducado o aún no vigente")
-
-    def test_installed_selector_only_lists_personal_profiles(self):
-        from collections import Counter
+    def test_installed_selector_lists_rsa_identities_regardless_of_profile(self):
         from unittest.mock import patch
         personal_subject = self.cert.subject
         organization = x509.Name([x509.NameAttribute(x509.NameOID.ORGANIZATION_NAME, "Example")])
@@ -276,9 +265,10 @@ class SigningTest(unittest.TestCase):
             encoded = base64.b64encode(cert.public_bytes(serialization.Encoding.DER))
             lines.append(identifier.encode("ascii") + b" " + encoded)
         with patch("core.native_command", return_value=b"\n".join(lines)):
-            rejected = Counter()
-            self.assertEqual([identifier for identifier, _ in identities(rejected)], ["personal", "personal-cn"])
-            self.assertEqual(sum(rejected.values()), 4)
+            self.assertEqual(
+                [identifier for identifier, _ in identities()],
+                [identifier for identifier, _, _, _ in variants],
+            )
 
     def test_installed_certificate(self):
         with install_fixture(self.pfx, self.cert):

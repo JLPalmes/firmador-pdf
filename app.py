@@ -1,6 +1,6 @@
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -87,7 +87,7 @@ class App:
         dialog.grab_set()
         panel = ttk.Frame(dialog, padding=16)
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="Certificados personales de firma").pack(anchor="w")
+        ttk.Label(panel, text="Certificados instalados con clave privada").pack(anchor="w")
         selection = tk.Listbox(panel, width=82, height=min(len(entries), 10), exportselection=False)
         selection.pack(fill="both", expand=True, pady=8)
         for _, cert in entries:
@@ -116,14 +116,9 @@ class App:
     def start(self):
         try:
             if self.mode.get() == "installed":
-                rejections = Counter()
-                entries = list(identities(rejections))
+                entries = list(identities())
                 if not entries:
-                    if not rejections:
-                        raise ValueError("El almacén del usuario no devolvió certificados con clave privada.")
-                    details = "\n".join(f"{count} × {reason}" for reason, count in rejections.most_common())
-                    raise ValueError(f"No se encontró un certificado personal de firma.\n\n"
-                                     f"Motivos de exclusión:\n{details}")
+                    raise ValueError("No se encontraron certificados RSA instalados con clave privada.")
                 identity = self.pick_identity(entries)
                 if identity is None:
                     return
@@ -196,5 +191,7 @@ class App:
 
 if __name__ == "__main__":
     root = TkinterDnD.Tk()
+    if sys.platform == "win32":
+        root.iconphoto(True, tk.PhotoImage(master=root, file=Path(__file__).with_name("icon.png")))
     App(root)
     root.mainloop()
