@@ -2,6 +2,7 @@ import contextlib
 import datetime
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -225,6 +226,7 @@ class SigningTest(unittest.TestCase):
             self.assertEqual(len(second_page["/Annots"]), 1)
             self.assertEqual(tuple(widget["/Rect"]), box)
             appearance = widget["/AP"]["/N"].data
+            appearance = re.sub(rb"\\([0-7]{3})", lambda match: bytes([int(match[1], 8)]), appearance)
             self.assertIn(b"Firmado por Firmador CI", appearance)
             self.assertRegex(appearance, rb"el \d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}")
 
