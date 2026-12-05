@@ -1,3 +1,4 @@
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tkinter as tk
@@ -115,9 +116,14 @@ class App:
     def start(self):
         try:
             if self.mode.get() == "installed":
-                entries = list(identities())
+                rejections = Counter()
+                entries = list(identities(rejections))
                 if not entries:
-                    raise ValueError("No hay certificados personales RSA vigentes con clave privada para firmar.")
+                    if not rejections:
+                        raise ValueError("El almacén del usuario no devolvió certificados con clave privada.")
+                    details = "\n".join(f"{count} × {reason}" for reason, count in rejections.most_common())
+                    raise ValueError(f"No se encontró un certificado personal de firma.\n\n"
+                                     f"Motivos de exclusión:\n{details}")
                 identity = self.pick_identity(entries)
                 if identity is None:
                     return

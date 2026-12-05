@@ -19,29 +19,33 @@ def certificate_name(cert):
     return cert.subject.native.get("common_name") or cert.subject.human_friendly
 
 
-def user_signing_certificate(cert):
-    if cert.ca or cert.public_key.algorithm != "rsa":
-        return False
+def certificate_rejection(cert):
+    if cert.ca:
+        return "certificado de autoridad"
+    if cert.public_key.algorithm != "rsa":
+        return "clave no compatible con la firma desde el almacén"
+    validity = cert["tbs_certificate"]["validity"]
+    if not validity["not_before"].native <= datetime.now(timezone.utc) <= validity["not_after"].native:
+        return "certificado caducado o aún no vigente"
     usage = cert.key_usage_value
     if usage is not None and not {"digital_signature", "non_repudiation"} & usage.native:
-        return False
+        return "certificado sin permiso de firma"
     extended_usage = cert.extended_key_usage_value
     if extended_usage is not None and "server_auth" in extended_usage.native:
-        return False
-    subject = cert.subject.native
-    if not subject.get("given_name") or not subject.get("surname"):
-        return False
-    if any(key in subject for key in ("organization_name", "organization_identifier", "2.5.4.97")):
-        return False
+        return "certificado de servidor"
     policies = {
         policy["policy_identifier"].dotted for policy in (cert.certificate_policies_value or ())
     }
-    # A representative may also have a given name and surname in the subject.
     fnmt_policies = {policy for policy in policies if policy.startswith(FNMT_POLICY_PREFIX)}
-    if fnmt_policies and fnmt_policies != {FNMT_PERSONAL_POLICY}:
-        return False
-    validity = cert["tbs_certificate"]["validity"]
-    return validity["not_before"].native <= datetime.now(timezone.utc) <= validity["not_after"].native
+    if fnmt_policies:
+        # The explicit profile takes precedence over how the holder name is encoded.
+        return None if fnmt_policies == {FNMT_PERSONAL_POLICY} else "perfil FNMT distinto de persona física"
+    subject = cert.subject.native
+    if any(key in subject for key in ("organization_name", "organization_identifier", "2.5.4.97")):
+        return "certificado de organización"
+    if not subject.get("given_name") or not subject.get("surname"):
+        return "perfil personal sin identificar"
+    return None
 
 
 def native_command(*args, data=None):
@@ -61,12 +65,15 @@ def native_command(*args, data=None):
     return result.stdout
 
 
-def identities():
+def identities(rejections=None):
     for line in native_command("list").splitlines():
         identifier, encoded = line.split()
         cert = x509.Certificate.load(base64.b64decode(encoded, validate=True))
-        if user_signing_certificate(cert):
+        reason = certificate_rejection(cert)
+        if reason is None:
             yield identifier.decode("ascii"), cert
+        elif rejections is not None:
+            rejections[reason] += 1
 
 
 class InstalledSigner(signers.Signer):

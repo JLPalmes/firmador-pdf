@@ -20,7 +20,7 @@ from pyhanko.sign.validation import validate_pdf_signature
 from pyhanko_certvalidator import ValidationContext
 import pypdfium2 as pdfium
 
-from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, sign_pdf, user_signing_certificate
+from core import HybridPdfError, InstalledSigner, certificate_rejection, from_pkcs12, identities, sign_pdf
 from preview import pdf_rectangle
 
 
@@ -239,20 +239,23 @@ class SigningTest(unittest.TestCase):
     def test_certificate_filter_excludes_authorities_and_expired_certificates(self):
         from unittest.mock import patch
         cert = from_pkcs12(self.pfx, PASSWORD).signing_cert
-        self.assertTrue(user_signing_certificate(cert))
+        self.assertIsNone(certificate_rejection(cert))
         with patch.object(type(cert), "ca", True):
-            self.assertFalse(user_signing_certificate(cert))
+            self.assertEqual(certificate_rejection(cert), "certificado de autoridad")
         with patch("core.datetime") as clock:
             clock.now.return_value = datetime.datetime(2099, 1, 1, tzinfo=datetime.timezone.utc)
-            self.assertFalse(user_signing_certificate(cert))
+            self.assertEqual(certificate_rejection(cert), "certificado caducado o aún no vigente")
 
     def test_installed_selector_only_lists_personal_profiles(self):
+        from collections import Counter
         from unittest.mock import patch
         personal_subject = self.cert.subject
         organization = x509.Name([x509.NameAttribute(x509.NameOID.ORGANIZATION_NAME, "Example")])
         machine = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Device 01")])
+        common_name_only = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Persona CI")])
         variants = (
             ("personal", personal_subject, "1.3.6.1.4.1.5734.3.10.1", False),
+            ("personal-cn", common_name_only, "1.3.6.1.4.1.5734.3.10.1", False),
             ("representative", personal_subject, "1.3.6.1.4.1.5734.3.21.1.0", False),
             ("organization", organization, None, False),
             ("machine", machine, None, False),
@@ -273,7 +276,9 @@ class SigningTest(unittest.TestCase):
             encoded = base64.b64encode(cert.public_bytes(serialization.Encoding.DER))
             lines.append(identifier.encode("ascii") + b" " + encoded)
         with patch("core.native_command", return_value=b"\n".join(lines)):
-            self.assertEqual([identifier for identifier, _ in identities()], ["personal"])
+            rejected = Counter()
+            self.assertEqual([identifier for identifier, _ in identities(rejected)], ["personal", "personal-cn"])
+            self.assertEqual(sum(rejected.values()), 4)
 
     def test_installed_certificate(self):
         with install_fixture(self.pfx, self.cert):
