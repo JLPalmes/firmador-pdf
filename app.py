@@ -3,7 +3,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from core import InstalledSigner, from_pkcs12, identities, sign_pdf
+from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, sign_pdf
 
 
 class App:
@@ -103,24 +103,37 @@ class App:
             self.choose.state(["disabled"])
             self.status.set("Firmando…")
             self.job = self.executor.submit(sign_pdf, self.source, destination, signer)
-            self.window.after(100, self.poll)
+            self.window.after(100, self.poll, destination, signer)
         except Exception as error:
             messagebox.showerror("No se pudo preparar la firma", str(error), parent=self.window)
 
-    def poll(self):
+    def poll(self, destination, signer):
         if not self.job.done():
-            self.window.after(100, self.poll)
+            self.window.after(100, self.poll, destination, signer)
             return
         try:
             self.job.result()
             self.status.set("PDF firmado guardado.")
+        except HybridPdfError:
+            if messagebox.askyesno(
+                "PDF con referencias híbridas",
+                "Algunos visores pueden interpretar este PDF de forma distinta. "
+                "Revisa el documento con el visor que usará el destinatario.\n\n"
+                "¿Quieres firmarlo en modo de compatibilidad?",
+                parent=self.window,
+            ):
+                self.job = self.executor.submit(
+                    sign_pdf, self.source, destination, signer, allow_hybrid=True
+                )
+                self.window.after(100, self.poll, destination, signer)
+                return
+            self.status.set("Firma cancelada.")
         except Exception as error:
             self.status.set("No se pudo completar la firma.")
             messagebox.showerror("Error de firma", str(error), parent=self.window)
-        finally:
-            self.job = None
-            self.button.state(["!disabled"])
-            self.choose.state(["!disabled"])
+        self.job = None
+        self.button.state(["!disabled"])
+        self.choose.state(["!disabled"])
 
     def close(self):
         if self.job is None:

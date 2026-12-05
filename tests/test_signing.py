@@ -17,7 +17,7 @@ from pyhanko.pdf_utils.writer import PageObject, PdfFileWriter
 from pyhanko.sign.validation import validate_pdf_signature
 from pyhanko_certvalidator import ValidationContext
 
-from core import InstalledSigner, from_pkcs12, identities, sign_pdf
+from core import HybridPdfError, InstalledSigner, from_pkcs12, identities, sign_pdf
 
 
 PASSWORD = "fixture-only"
@@ -81,6 +81,34 @@ def install_fixture(path, cert):
         raise unittest.SkipTest("Native stores require Windows or macOS.")
 
 
+def hybrid_pdf():
+    content = bytearray(b"%PDF-1.5\n")
+    offsets = []
+    objects = (
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> >>",
+    )
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(content))
+        content.extend(f"{number} 0 obj\n".encode() + body + b"\nendobj\n")
+    supplemental = len(content)
+    entry = b"\x01" + supplemental.to_bytes(4, "big") + b"\x00\x00"
+    content.extend(
+        b"4 0 obj\n<< /Type /XRef /Size 5 /Index [4 1] /W [1 4 2] /Length 7 >>\n"
+        b"stream\n" + entry + b"\nendstream\nendobj\n"
+    )
+    table = len(content)
+    content.extend(b"xref\n0 5\n0000000000 65535 f \n")
+    for offset in (*offsets, supplemental):
+        content.extend(f"{offset:010d} 00000 n \n".encode())
+    content.extend(
+        f"trailer\n<< /Size 5 /Root 1 0 R /XRefStm {supplemental} >>\n"
+        f"startxref\n{table}\n%%EOF\n".encode()
+    )
+    return bytes(content)
+
+
 class SigningTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -123,10 +151,10 @@ class SigningTest(unittest.TestCase):
             encryption,
         ))
 
-    def check_signature(self, signed):
+    def check_signature(self, signed, *, strict=True):
         from asn1crypto.x509 import Certificate
         with signed.open("rb") as file:
-            signatures = PdfFileReader(file).embedded_signatures
+            signatures = PdfFileReader(file, strict=strict).embedded_signatures
             self.assertEqual(len(signatures), 1)
             signature = signatures[0]
             self.assertEqual(signature.sig_object["/SubFilter"], "/ETSI.CAdES.detached")
@@ -150,6 +178,17 @@ class SigningTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             sign_pdf(self.source, signed, signer)
         self.assertEqual(signed.read_bytes(), existing)
+
+    def test_hybrid_pdf_requires_approval_and_preserves_input(self):
+        self.original = hybrid_pdf()
+        self.source.write_bytes(self.original)
+        signed = self.root / "Híbrido firmado.pdf"
+        signer = from_pkcs12(self.pfx, PASSWORD)
+        with self.assertRaises(HybridPdfError):
+            sign_pdf(self.source, signed, signer)
+        self.assertFalse(signed.exists())
+        sign_pdf(self.source, signed, signer, allow_hybrid=True)
+        self.check_signature(signed, strict=False)
 
     def test_pkcs12_rejects_bad_password(self):
         with self.assertRaises(ValueError):

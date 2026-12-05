@@ -58,14 +58,20 @@ def from_pkcs12(path, password):
     return signer
 
 
-def sign_pdf(source, destination, signer):
+class HybridPdfError(ValueError):
+    """The document requires explicit approval for hybrid parsing."""
+
+
+def sign_pdf(source, destination, signer, *, allow_hybrid=False):
     source, destination = Path(source), Path(destination)
     if destination.exists():
         raise FileExistsError("Elige un nombre de salida que no exista.")
     temporary = None
     try:
         with source.open("rb") as original:
-            writer = IncrementalPdfFileWriter(original)
+            writer = IncrementalPdfFileWriter(original, strict=not allow_hybrid)
+            if not allow_hybrid and writer.prev.xrefs.hybrid_xrefs_present:
+                raise HybridPdfError()
             if writer.security_handler is not None:
                 raise ValueError("El PDF está protegido. Selecciona una copia accesible.")
             existing = {name for name, *_ in fields.enumerate_sig_fields(writer)}
