@@ -24,7 +24,7 @@ class PdfPreview(ttk.Frame):
         self.indicator.pack(side="left")
         self.next = ttk.Button(toolbar, text="Siguiente", command=lambda: self.change_page(1))
         self.next.pack(side="left")
-        self.canvas = tk.Canvas(self, background="#e4e9ef", highlightthickness=0, cursor="crosshair")
+        self.canvas = tk.Canvas(self, background="#e4e9ef", highlightthickness=0, cursor="arrow")
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", self.schedule_render)
         self.canvas.bind("<ButtonPress-1>", self.begin_selection)
@@ -58,6 +58,10 @@ class PdfPreview(ttk.Frame):
 
     def set_locked(self, locked):
         self.locked = locked
+        if locked and self.drag_start is not None:
+            self.drag_start = None
+            self.canvas.config(cursor="arrow")
+            self.show_selection()
         self.update_navigation()
 
     def update_navigation(self):
@@ -85,6 +89,7 @@ class PdfPreview(ttk.Frame):
             self.after_cancel(self.render_callback)
             self.render_callback = None
         self.canvas.delete("all")
+        self.canvas.config(cursor="arrow")
         self.drag_start = None
         self.position = None
         width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
@@ -138,6 +143,7 @@ class PdfPreview(ttk.Frame):
         point = self.bitmap_point(event)
         if 0 < point[0] < self.image.width() and 0 < point[1] < self.image.height():
             self.drag_start = point
+            self.canvas.config(cursor="crosshair")
 
     def drag_selection(self, event):
         if self.drag_start is not None:
@@ -148,6 +154,7 @@ class PdfPreview(ttk.Frame):
             return
         start, end = self.drag_start, self.bitmap_point(event)
         self.drag_start = None
+        self.canvas.config(cursor="arrow")
         if abs(start[0] - end[0]) >= 12 and abs(start[1] - end[1]) >= 12:
             self.placement = (self.index, pdf_rectangle(self.position, start, end))
         self.show_selection()
