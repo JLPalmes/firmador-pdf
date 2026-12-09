@@ -10,6 +10,25 @@ from preview import PdfPreview
 CERTIFICATE_SUFFIXES = {".p12", ".pfx"}
 
 
+class PasswordDialog(simpledialog.Dialog):
+    def body(self, parent):
+        ttk.Label(parent, text="Contraseña de la copia del certificado").pack(anchor="w")
+        self.password = ttk.Entry(parent, show="•", width=34)
+        self.password.pack(fill="x", pady=(6, 0))
+        return self.password
+
+    def buttonbox(self):
+        buttons = ttk.Frame(self, padding=(8, 0, 8, 8))
+        ttk.Button(buttons, text="Cancelar", command=self.cancel).pack(side="right")
+        ttk.Button(buttons, text="Aceptar", command=self.ok, default="active").pack(side="right", padx=(0, 8))
+        buttons.pack(fill="x")
+        self.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+
+    def apply(self):
+        self.result = self.password.get()
+
+
 class App:
     def __init__(self, window):
         self.window = window
@@ -70,7 +89,9 @@ class App:
         )
 
     def choose_source(self):
-        path = filedialog.askopenfilename(parent=self.window, filetypes=[("Documento PDF", "*.pdf")])
+        path = filedialog.askopenfilename(
+            parent=self.window, title="Abrir PDF", filetypes=[("Documento PDF", "*.pdf")]
+        )
         if path:
             self.open_source(path)
 
@@ -251,8 +272,7 @@ class App:
                 path = self.certificate_path or self.choose_certificate()
                 if not path:
                     return
-                password = simpledialog.askstring("Contraseña", "Contraseña de la copia del certificado",
-                                                  parent=self.window, show="•")
+                password = PasswordDialog(self.window, "Contraseña").result
                 if password is None:
                     return
                 signer = from_pkcs12(path, password)
@@ -334,6 +354,8 @@ class App:
 
 if __name__ == "__main__":
     root = TkinterDnD.Tk()
+    root.tk.call("package", "require", "msgcat")
+    root.tk.call("::msgcat::mclocale", "es")
     if sys.platform == "win32":
         root.iconphoto(True, tk.PhotoImage(master=root, file=Path(__file__).with_name("icon.png")))
     App(root)
