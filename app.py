@@ -29,6 +29,81 @@ class PasswordDialog(simpledialog.Dialog):
         self.result = self.password.get()
 
 
+class ReplacePdfDialog(simpledialog.Dialog):
+    def __init__(self, parent, filename):
+        self.filename = filename
+        super().__init__(parent, "Reemplazar PDF")
+
+    def body(self, parent):
+        ttk.Label(parent, text=f"Ya existe «{self.filename}». ¿Quieres reemplazarlo?",
+                  wraplength=420).pack(anchor="w", padx=8, pady=8)
+        return self
+
+    def buttonbox(self):
+        buttons = ttk.Frame(self, padding=(8, 0, 8, 8))
+        replace = ttk.Button(buttons, text="Reemplazar", command=self.ok)
+        replace.pack(side="right")
+        cancel = ttk.Button(buttons, text="Cancelar", command=self.cancel, default="active")
+        cancel.pack(side="right", padx=(0, 8))
+        buttons.pack(fill="x")
+        self.initial_focus = cancel
+        cancel.bind("<Return>", self.cancel)
+        replace.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+
+    def apply(self):
+        self.result = True
+
+
+class SavePdfDialog(simpledialog.Dialog):
+    def __init__(self, parent, source):
+        self.source = source
+        self.directory = source.parent
+        super().__init__(parent, "Guardar PDF firmado")
+
+    def body(self, parent):
+        self.filename = tk.StringVar(master=self, value=self.source.stem + "-firmado.pdf")
+        self.folder = tk.StringVar(master=self, value=str(self.directory))
+        ttk.Label(parent, text="Nombre del archivo").pack(anchor="w")
+        name = ttk.Entry(parent, textvariable=self.filename, width=48)
+        name.pack(fill="x", pady=(4, 8))
+        ttk.Label(parent, textvariable=self.folder, wraplength=370).pack(anchor="w")
+        ttk.Button(parent, text="Elegir carpeta…", command=self.choose_folder).pack(anchor="w", pady=6)
+        self.error = tk.StringVar(master=self)
+        ttk.Label(parent, textvariable=self.error, wraplength=370).pack(anchor="w")
+        name.selection_range(0, len(self.filename.get()) - 4)
+        return name
+
+    def choose_folder(self):
+        folder = filedialog.askdirectory(parent=self, title="Elegir carpeta", initialdir=self.directory,
+                                         mustexist=True)
+        if folder:
+            self.directory = Path(folder)
+            self.folder.set(folder)
+
+    def buttonbox(self):
+        buttons = ttk.Frame(self, padding=(8, 0, 8, 8))
+        ttk.Button(buttons, text="Guardar", command=self.ok, default="active").pack(side="right")
+        ttk.Button(buttons, text="Cancelar", command=self.cancel).pack(side="right", padx=(0, 8))
+        buttons.pack(fill="x")
+        self.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+
+    def validate(self):
+        name = self.filename.get().strip()
+        if not name or name in {".", ".."} or "/" in name or ":" in name or "\x00" in name:
+            self.error.set("Escribe un nombre de archivo válido.")
+            return False
+        self.destination = self.directory / (name if name.lower().endswith(".pdf") else name + ".pdf")
+        if self.destination.is_dir():
+            self.error.set("Ya existe una carpeta con ese nombre.")
+            return False
+        return True
+
+    def apply(self):
+        self.result = self.destination
+
+
 class App:
     def __init__(self, window):
         self.window = window
@@ -277,12 +352,15 @@ class App:
                     return
                 signer = from_pkcs12(path, password)
                 del password
-            destination = filedialog.asksaveasfilename(
-                parent=self.window, title="Guardar PDF firmado", defaultextension=".pdf",
-                filetypes=[("Documento PDF", "*.pdf")], initialdir=self.source.parent,
-                initialfile=self.source.stem + "-firmado.pdf",
-                confirmoverwrite=False,
-            )
+            if sys.platform == "darwin":
+                destination = SavePdfDialog(self.window, self.source).result
+            else:
+                destination = filedialog.asksaveasfilename(
+                    parent=self.window, title="Guardar PDF firmado", defaultextension=".pdf",
+                    filetypes=[("Documento PDF", "*.pdf")], initialdir=self.source.parent,
+                    initialfile=self.source.stem + "-firmado.pdf",
+                    confirmoverwrite=False,
+                )
             if not destination:
                 return
             destination = Path(destination)
@@ -291,10 +369,7 @@ class App:
             ):
                 raise ValueError("Guarda el PDF firmado con un nombre diferente al del original.")
             replace_existing = destination.exists()
-            if replace_existing and not messagebox.askyesno(
-                "Reemplazar PDF", f"Ya existe «{destination.name}». ¿Quieres reemplazarlo?",
-                parent=self.window, default=messagebox.NO,
-            ):
+            if replace_existing and not ReplacePdfDialog(self.window, destination.name).result:
                 return
             self.button.state(["disabled"])
             self.choose.state(["disabled"])
